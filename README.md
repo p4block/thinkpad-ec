@@ -5,8 +5,8 @@ Currently verified on **X230 / G2HT35WW** and **T480 / N24HT37W**, with coreboot
 ACPI providing `\_SB.PCI0.LPCB.EC.ECLK`. Shared EC hardware is not proof that
 another model or firmware revision is compatible.
 
-- `thinkpad_ec_hwmon`: board/battery temperatures; X230 additionally has battery
-  current and charger telemetry. Optional cell-group reads on X230 and T480 stay disabled
+- `thinkpad_ec_hwmon`: board/battery temperatures and battery
+  current on X230 and T480, plus X230 charger telemetry. Optional cell-group reads on X230 and T480 stay disabled
   unless explicitly enabled and require exact firmware/battery guards. T480
   additionally supports opt-in USB-C negotiated voltage for both ports.
 - `thinkpad_ec_accel`: raw X/Y (X230) or X/Y/Z (T480) input, fresh-frame

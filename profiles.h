@@ -6,9 +6,10 @@
 #define TP_HWMON 1
 #define TP_ACCEL 2
 #define TP_CELLS 4
+#define TP_CURRENT 8
 #define TP_PD 16
 
-/* These profiles describe the existing paged EC and accelerometer mailbox protocols.
+/* These profiles describe the existing paged EC and two-axis mailbox protocols.
  * A different protocol needs implementation/evidence, not invented parameters.
  */
 struct tp_temp_channel {
@@ -22,7 +23,8 @@ struct tp_ec_profile {
  unsigned char temp_page, temp_bytes, temp_count;
  struct tp_temp_channel temps[TP_MAX_TEMPS];
  bool hide_unavailable;
- bool x230_electrical; /* Verified CC/CD scaling and battery page layout. */
+ bool x230_electrical; /* Verified CC/CD scaling. */
+ unsigned char battery_count; /* Ordinary current pages; requires TP_CURRENT. */
  bool n24ht37w_pd; /* Fixed PD-controller contract cache, opt-in. */
  bool n24ht37w_cells; /* LGC 01AV420 BAT0 vendor cache, opt-in. */
  bool g2ht35ww_cells;  /* Fixed debug RAM layout, never granted by an override. */
@@ -43,7 +45,7 @@ static const struct tp_ec_profile tp_profiles[] = {
    {8, "Memory top"}, {9, "WWAN area"}, {10, "Memory bottom"},
    {11, "PCH"}, {12, "VTT regulator area"}
   },
-  .x230_electrical = true, .g2ht35ww_cells = true,
+  .battery_count = 1, .x230_electrical = true, .g2ht35ww_cells = true,
   .mailbox_port = 0x1610,
  },
  {
@@ -57,7 +59,7 @@ static const struct tp_ec_profile tp_profiles[] = {
    {8, "Fan area"}, {9, "DIMM area"}, {10, "WWAN area"},
    {11, "EC slot 11"}, {12, "dGPU VRM area"}, {13, "WLAN area"}
   },
-  .n24ht37w_cells = true, .n24ht37w_pd = true,
+  .battery_count = 2, .n24ht37w_cells = true, .n24ht37w_pd = true,
   .hide_unavailable = true, .mailbox_port = 0x1610,
   .check_command_errors = true, .accel_xyz = true,
  }
@@ -73,9 +75,9 @@ struct tp_ec_match {
  unsigned int features;
 };
 static const struct tp_ec_match tp_matches[] = {
- {"ThinkPad X230", "G2HT35WW", "x230", TP_HWMON | TP_ACCEL | TP_CELLS},
- {"ThinkPad T480", "N24HT37W", "t480", TP_HWMON | TP_ACCEL | TP_CELLS | TP_PD},
- {"T480", "N24HT37W", "t480", TP_HWMON | TP_ACCEL | TP_CELLS | TP_PD},
+ {"ThinkPad X230", "G2HT35WW", "x230", TP_HWMON | TP_ACCEL | TP_CELLS | TP_CURRENT},
+ {"ThinkPad T480", "N24HT37W", "t480", TP_HWMON | TP_ACCEL | TP_CURRENT | TP_CELLS | TP_PD},
+ {"T480", "N24HT37W", "t480", TP_HWMON | TP_ACCEL | TP_CURRENT | TP_CELLS | TP_PD},
 };
 
 static inline bool tp_model_matches(const char *model, const char *name,

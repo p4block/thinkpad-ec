@@ -9,11 +9,15 @@ kernel.stdenv.mkDerivation {
   nativeBuildInputs = kernel.moduleBuildDependencies;
   hardeningDisable = [ "pic" ];
   dontPatchELF = true;
-  makeFlags = [ "-C" "${kernel.dev}/lib/modules/${kernel.modDirVersion}/build" "M=$(PWD)" ];
+  makeFlags = kernel.commonMakeFlags ++ [
+    "-C" "${kernel.dev}/lib/modules/${kernel.modDirVersion}/build"
+    "M=$(PWD)"
+    "INSTALL_MOD_PATH=$(out)"
+    "INSTALL_MOD_DIR=extra"
+    "DEPMOD=true"
+  ];
   buildFlags = [ "modules" ];
-  installPhase = ''
-    install -Dm644 thinkpad_ec_hwmon.ko $out/lib/modules/${kernel.modDirVersion}/extra/thinkpad_ec_hwmon.ko
-    install -Dm644 thinkpad_ec_accel.ko $out/lib/modules/${kernel.modDirVersion}/extra/thinkpad_ec_accel.ko
-  '';
+  # Kbuild installs modules and generates certificates for nixpkgs' module tree.
+  installTargets = [ "modules_install" ];
   meta.license = lib.licenses.wtfpl;
 }

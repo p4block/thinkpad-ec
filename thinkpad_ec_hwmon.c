@@ -24,10 +24,12 @@ static unsigned long voltage_sampled;
 static bool voltage_attempted;
 static int voltage_error;
 static long monitor_mv;
-static unsigned long battery_sampled;
-static bool battery_attempted;
-static int battery_error;
-static s16 battery_ma[2];
+static struct {
+ unsigned long sampled;
+ bool attempted;
+ int error;
+ s16 ma[2];
+} batteries[2];
 static const char * const raw_labels[TP_MAX_TEMPS] = {
  "EC slot 0", "EC slot 1", "EC slot 2", "EC slot 3",
  "EC slot 4", "EC slot 5", "EC slot 6", "EC slot 7",
@@ -93,6 +95,10 @@ static umode_t visible(const void *data, enum hwmon_sensor_types type,
    return 0;
   if (verified && ec_profile->hide_unavailable && !(present & BIT(channel)))
    return 0;
+ } else if (type == hwmon_curr) {
+  if (allow_unsupported || !tp_feature_verified(TP_CURRENT) ||
+      channel >= 2 * ec_profile->battery_count)
+   return 0;
  } else if (!(type == hwmon_in && channel > 0 &&
               verified && !allow_unsupported && cell_voltages && known_ec_layout) &&
              !electrical_supported()) {
@@ -133,35 +139,42 @@ static int read_monitor(long *value)
  mutex_unlock(&cache_lock);
  return ret;
 }
-/* Battery0 dedicated pages: current from SBS0Ah, EC-average separately. */
-static int battery_snapshot(void)
+/* Ordinary battery pages: SBS Current cache and EC average, signed mA.
+ * Reading the low byte latches the high byte. Always preserve this order.
+ * Caller holds cache_lock; the EC may update its cache between fields.
+ */
+static int battery_snapshot(int slot)
 {
  u8 saved, verify, lo, hi, avg_lo, avg_hi, cur_lo, cur_hi;
+ u8 page = slot << 4;
  int ret, restore;
  if (ACPI_FAILURE(acpi_acquire_mutex(NULL, EC_LOCK, 2000))) return -EBUSY;
  ret = ec_read(0x81, &saved);
  if (ret) goto unlock;
- ret = ec_write(0x81, 0x00);
+ ret = ec_write(0x81, page);
  if (!ret) ret = ec_read(0x81, &verify);
- if (!ret && verify != 0) ret = -EIO;
+ if (!ret && verify != page) ret = -EIO;
  /* Voltage getter returns0 for unavailable battery data. */
  if (!ret) ret = ec_read(0xaa, &lo);
  if (!ret) ret = ec_read(0xab, &hi);
  if (!ret && !(lo | hi)) ret = -ENODATA;
  if (!ret) ret = ec_read(0xa8, &avg_lo);
  if (!ret) ret = ec_read(0xa9, &avg_hi);
- if (!ret) ret = ec_write(0x81, 0x01);
+ if (!ret) ret = ec_write(0x81, page | 1);
  if (!ret) ret = ec_read(0x81, &verify);
- if (!ret && verify != 1) ret = -EIO;
+ if (!ret && verify != (page | 1)) ret = -EIO;
  if (!ret) ret = ec_read(0xa6, &cur_lo);
  if (!ret) ret = ec_read(0xa7, &cur_hi);
  restore = ec_write(0x81, saved);
  if (!restore) restore = ec_read(0x81, &verify);
  if (!restore && verify != saved) restore = -EIO;
- if (restore) ret = restore;
+ if (restore) {
+  pr_err_ratelimited("thinkpad_ec_hwmon: battery page restoration failed: %d\n", restore);
+  ret = restore;
+ }
  if (!ret) {
-  battery_ma[0] = (s16)(((u16)cur_hi << 8) | cur_lo);
-  battery_ma[1] = (s16)(((u16)avg_hi << 8) | avg_lo);
+  batteries[slot].ma[0] = (s16)(((u16)cur_hi << 8) | cur_lo);
+  batteries[slot].ma[1] = (s16)(((u16)avg_hi << 8) | avg_lo);
  }
 unlock:
  acpi_release_mutex(NULL, EC_LOCK);
@@ -169,15 +182,17 @@ unlock:
 }
 static int read_battery(int channel, long *value)
 {
- int ret;
+ int slot = channel / 2, ret;
  mutex_lock(&cache_lock);
- if (!battery_attempted || time_after_eq(jiffies, battery_sampled + 10 * HZ)) {
-  battery_error = battery_snapshot();
-  battery_sampled = jiffies;
-  battery_attempted = true;
+ /* No background polling. This limits host traffic, not EC acquisition time. */
+ if (!batteries[slot].attempted ||
+     time_after_eq(jiffies, batteries[slot].sampled + msecs_to_jiffies(100))) {
+  batteries[slot].error = battery_snapshot(slot);
+  batteries[slot].sampled = jiffies;
+  batteries[slot].attempted = true;
  }
- ret = battery_error;
- if (!ret) *value = battery_ma[channel];
+ ret = batteries[slot].error;
+ if (!ret) *value = batteries[slot].ma[channel % 2];
  mutex_unlock(&cache_lock);
  return ret;
 }
@@ -221,7 +236,11 @@ static int read_label(struct device *dev, enum hwmon_sensor_types type,
                       u32 attr, int channel, const char **str)
 {
  if (type == hwmon_curr && attr == hwmon_curr_label) {
-  *str = channel ? "Battery0 average (+charge)" : "Battery0 current (+charge)";
+  static const char * const names[] = {
+   "Battery0 current (+charge)", "Battery0 average (+charge)",
+   "Battery1 current (+charge)", "Battery1 average (+charge)"
+  };
+  *str = names[channel];
   return 0;
  }
  if (type == hwmon_power && attr == hwmon_power_label) {
@@ -251,7 +270,8 @@ static const struct hwmon_channel_info * const channels[] = {
   HWMON_I_INPUT | HWMON_I_LABEL, HWMON_I_INPUT | HWMON_I_LABEL,
   HWMON_I_INPUT | HWMON_I_LABEL),
  HWMON_CHANNEL_INFO(power, HWMON_P_INPUT | HWMON_P_LABEL),
- HWMON_CHANNEL_INFO(curr, HWMON_C_INPUT | HWMON_C_LABEL, HWMON_C_INPUT | HWMON_C_LABEL),
+ HWMON_CHANNEL_INFO(curr, HWMON_C_INPUT | HWMON_C_LABEL, HWMON_C_INPUT | HWMON_C_LABEL,
+  HWMON_C_INPUT | HWMON_C_LABEL, HWMON_C_INPUT | HWMON_C_LABEL),
  HWMON_CHANNEL_INFO(temp, TEMP, TEMP, TEMP, TEMP, TEMP, TEMP,
                          TEMP, TEMP, TEMP, TEMP, TEMP, TEMP, TEMP, TEMP, TEMP, TEMP), NULL
 };

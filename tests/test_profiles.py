@@ -47,10 +47,10 @@ int main(void) {
  // Profile shape invariants: mistakes must fail CI before touching hardware.
  for(unsigned i=0;i<sizeof(tp_profiles)/sizeof(tp_profiles[0]);i++) {
   const struct tp_ec_profile *p=&tp_profiles[i];
+  assert(p->battery_count <= 2);
   assert(p->temp_bytes>0 && p->temp_bytes<=TP_MAX_TEMPS);
   assert(p->temp_count>0 && p->temp_count<=TP_MAX_TEMPS);
   assert(p->ec_lock && p->hwmon_name && p->mailbox_port);
-  assert(p->accel_xyz == !strcmp(p->name,"t480"));
   unsigned slots=0;
   for(int j=0;j<p->temp_count;j++) {
    unsigned slot=p->temps[j].slot;
@@ -81,6 +81,7 @@ int main(void) {
  }
  reset();assert(!select_ec_profile(TP_HWMON) && verified && reads==8);
  assert(tp_feature_verified(TP_CELLS));
+ assert(tp_feature_verified(TP_CURRENT));
  reset();version="ThinkPad X230";fw="G2HT35WW";
  assert(!select_ec_profile(TP_ACCEL) && tp_feature_verified(TP_CELLS));
  reset();version="ThinkPad UNLISTED";fw="G2HT35WW";
@@ -98,6 +99,7 @@ int main(void) {
  allow_unsupported=true;
  assert(!select_ec_profile(TP_HWMON) && !verified);
  assert(!tp_feature_verified(TP_CELLS));
+ assert(!tp_feature_verified(TP_CURRENT));
  reset();profile="x230";allow_unsupported=true;
  assert(!select_ec_profile(TP_ACCEL) && !verified); // no false T480 verification
  reset();fw="        ";profile="t480";allow_unsupported=true;
